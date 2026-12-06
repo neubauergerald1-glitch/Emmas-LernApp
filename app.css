@@ -275,3 +275,10 @@ td.r,th.r{text-align:right;white-space:nowrap}
 .archbody{padding:12px;display:flex;flex-direction:column;gap:10px;align-items:stretch}
 .archbody > .btn{align-self:flex-start}
 .archsec{font-size:1rem;margin-top:6px}
+.mrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mnum{font-family:var(--f-display);font-size:1.5rem;text-align:center;padding:10px 8px;font-weight:600;font-variant-numeric:tabular-nums}
+.mnum.right{border-color:var(--good);background:var(--good-soft)}
+.mnum.wrong{border-color:var(--bad);background:var(--bad-soft)}
+.munit{font-family:var(--f-display);font-size:1.25rem;color:var(--muted);font-weight:600}
+.qfig{background:var(--surface-2);border-radius:14px;padding:6px;display:flex;justify-content:center}
+.qfig svg{width:100%;max-width:340px;height:auto}

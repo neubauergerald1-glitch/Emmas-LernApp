@@ -50,6 +50,7 @@ body{margin:0}
 <main class="wrap" id="app" aria-live="polite"></main>
 <script src="content.js"></script>
 <script src="archive.js"></script>
+<script src="mathe.js"></script>
 <script>
 /* Elternansicht: liest Emmas Meldungen vom ntfy-Kanal (Eltern-Code) und speichert sie auf diesem Handy. */
 const CODE_KEY = "emma_parent_code", HIST_KEY = "emma_parent_hist";
@@ -215,27 +216,7 @@ function render() {
     ${st.error ? `<p class="err">${esc(st.error)}</p>` : ""}
     ${lastTest ? `<p class="okbox">Verbindung funktioniert. Letzte Test-Nachricht von Emmas Gerät: ${dayLabel(new Date(lastTest.time * 1000))}, ${hm(new Date(lastTest.time * 1000))} Uhr.</p>` : ""}
     ${!FEED.length ? `<div class="empty"><h3>Noch nichts da</h3><p class="muted">Sobald Emma eine Übung beendet, erscheint sie hier. Damit das klappt, muss in Emmas Lernapp unter Pokalvitrine → Eltern-Benachrichtigung derselbe Code eingetragen sein. Am einfachsten öffnest du auf Emmas Gerät den Link unten bei „Einstellungen“.</p></div>` : ""}
-    ${(() => { const en = BUILT.find(s => s.id === "englisch"); const sa = en && ARCHIV.info(en).tests.find(t => t.name === "Schularbeit"); return sa && sa.archived; })()
-      ? `<details class="parch"><summary>Archiv: Probeschularbeiten (2. Schularbeit Englisch)</summary>
-    <div class="panel">
-      <p class="note">2. Schularbeit Englisch (Unit 4–7), je 50 Minuten, mit Lösungen und Notenschlüssel auf den letzten Seiten.</p>
-      ${[1, 2].map(n => `<div class="examrow"><b>Probeschularbeit ${n}</b>
-        <div class="row"><button class="btn small primary" data-act="printx" data-n="${n}">Drucken</button>
-        <a class="linkbtn" href="probeschularbeit-${n}.html">Als Seite öffnen</a>
-        <a class="linkbtn" href="Probeschularbeit-Englisch-${n}.pdf" download>PDF herunterladen</a></div></div>`).join("")}
-      <p class="note">Am Handy öffnet „Drucken“ das Teilen-Menü – dort „Drucken“ wählen (iPhone) bzw. „Drucken“ oder einen Drucker (Android). Am Computer erscheint direkt der Druckdialog.</p>
-      ${st.printMsg ? `<p class="err">${esc(st.printMsg)}</p>` : ""}
-    </div></details>`
-      : `<h2>Probeschularbeiten zum Ausdrucken</h2>
-    <div class="panel">
-      <p class="note">2. Schularbeit Englisch (Unit 4–7), je 50 Minuten, mit Lösungen und Notenschlüssel auf den letzten Seiten.</p>
-      ${[1, 2].map(n => `<div class="examrow"><b>Probeschularbeit ${n}</b>
-        <div class="row"><button class="btn small primary" data-act="printx" data-n="${n}">Drucken</button>
-        <a class="linkbtn" href="probeschularbeit-${n}.html">Als Seite öffnen</a>
-        <a class="linkbtn" href="Probeschularbeit-Englisch-${n}.pdf" download>PDF herunterladen</a></div></div>`).join("")}
-      <p class="note">Am Handy öffnet „Drucken“ das Teilen-Menü – dort „Drucken“ wählen (iPhone) bzw. „Drucken“ oder einen Drucker (Android). Am Computer erscheint direkt der Druckdialog.</p>
-      ${st.printMsg ? `<p class="err">${esc(st.printMsg)}</p>` : ""}
-    </div>`}
+    ${examsHTML()}
     ${words.length ? `<section class="panel"><h2>Diese Wörter fallen Emma schwer</h2><p class="note">Gezählt, wie oft Emma das Wort falsch hatte (aus allen gespeicherten Übungen).</p>
       <div class="words">${words.map(([w, n]) => `<span class="word">${esc(w)}<b>${n}×</b></span>`).join("")}</div></section>` : ""}
     ${subjBlocks}
@@ -270,7 +251,7 @@ document.addEventListener("click", e => {
     const done = () => { st.copied = true; render(); setTimeout(() => { st.copied = false; render(); }, 2000); };
     try { navigator.clipboard.writeText(txt).then(done, () => selectLink()); } catch { selectLink(); }
   }
-  if (a === "printx") printExam(+b.dataset.n);
+  if (a === "printx") printExam(+(b.dataset.x || 0), +b.dataset.n);
   if (a === "askclear") { st.confirmClear = true; render(); }
   if (a === "nclear") { st.confirmClear = false; render(); }
   if (a === "clear") { hist = []; lsSet(HIST_KEY, hist); st.confirmClear = false; render(); }
@@ -279,35 +260,48 @@ function selectLink() { const el = $("#kidlink"); if (!el) return; const r = doc
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "f-code") $('[data-act="savecode"]').click(); });
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") refresh(); });
 setInterval(() => { if (document.visibilityState === "visible") refresh(); }, 60000);
-/* Probeschularbeiten drucken: PDF vorab laden, damit das Teilen-Menü direkt nach dem Tippen aufgehen kann */
+/* Probeschularbeiten: je Fach und Überprüfung; nach dem Termin (+3 Tage) im Archiv */
+const EXAMS = [
+  { subj: "englisch", test: "Schularbeit", title: "2. Schularbeit Englisch (Unit 4–7)", n: 2, pdf: i => `Probeschularbeit-Englisch-${i}.pdf`, page: i => `probeschularbeit-${i}.html` },
+  { subj: "mathe", test: "Schularbeit", title: "2. Schularbeit Mathematik (Zeit, Rechenregeln, Geometrie, Kreis)", n: 3, pdf: i => `Probeschularbeit-Mathematik-${i}.pdf`, page: i => `probeschularbeit-mathe-${i}.html`,
+    note: "Für die Mess-Aufgaben in Originalgröße (100 %) drucken, nicht „an Seite anpassen“." },
+];
+const examArchived = x => { const s = BUILT.find(b => b.id === x.subj); const t = s && ARCHIV.info(s).tests.find(t => t.name === x.test); return !!(t && t.archived); };
+function examPanel(x, k) {
+  return `<div class="panel">
+      <p class="note"><b>${esc(x.title)}</b> · je 50 Minuten, Lösungen und Notenschlüssel auf den letzten Seiten.${x.note ? " " + esc(x.note) : ""}</p>
+      ${Array.from({ length: x.n }, (_, j) => j + 1).map(i => `<div class="examrow"><b>Probeschularbeit ${i}</b>
+        <div class="row"><button class="btn small primary" data-act="printx" data-x="${k}" data-n="${i}">Drucken</button>
+        <a class="linkbtn" href="${x.page(i)}">Als Seite öffnen</a>
+        <a class="linkbtn" href="${x.pdf(i)}" download>PDF herunterladen</a></div></div>`).join("")}
+    </div>`;
+}
+function examsHTML() {
+  const act = EXAMS.map((x, k) => [x, k]).filter(([x]) => !examArchived(x)), arch = EXAMS.map((x, k) => [x, k]).filter(([x]) => examArchived(x));
+  return (act.length ? `<h2>Probeschularbeiten zum Ausdrucken</h2>${act.map(([x, k]) => examPanel(x, k)).join("")}
+      <p class="note">Am Handy öffnet „Drucken“ das Teilen-Menü – dort „Drucken“ wählen (iPhone) bzw. „Drucken“ oder einen Drucker (Android). Am Computer erscheint direkt der Druckdialog.</p>` : "")
+    + (arch.length ? `<details class="parch"><summary>Archiv: frühere Probeschularbeiten</summary>${arch.map(([x, k]) => examPanel(x, k)).join("")}</details>` : "");
+}
+/* PDF vorab laden, damit das Teilen-Menü direkt nach dem Tippen aufgehen kann */
 const PDFS = {};
-[1, 2].forEach(n => fetch(`Probeschularbeit-Englisch-${n}.pdf`).then(r => r.ok ? r.blob() : null)
-  .then(bl => { if (bl) PDFS[n] = new File([bl], `Probeschularbeit-Englisch-${n}.pdf`, { type: "application/pdf" }); }).catch(() => {}));
+EXAMS.forEach((x, k) => { if (examArchived(x)) return; for (let i = 1; i <= x.n; i++) fetch(x.pdf(i)).then(r => r.ok ? r.blob() : null)
+  .then(bl => { if (bl) PDFS[k + "|" + i] = new File([bl], x.pdf(i), { type: "application/pdf" }); }).catch(() => {}); });
 const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-function printExam(n) {
-  st.printMsg = "";
-  const f = PDFS[n];
+function printExam(k, i) {
+  const x = EXAMS[k], f = PDFS[k + "|" + i];
   if (mobile && f && navigator.canShare && navigator.canShare({ files: [f] })) {
-    navigator.share({ files: [f], title: `Probeschularbeit Englisch ${n}` }).catch(err => {
-      if (err && err.name === "AbortError") return;
-      printViaFrame(n);
-    });
+    navigator.share({ files: [f], title: x.pdf(i).replace(".pdf", "") }).catch(err => { if (err && err.name === "AbortError") return; printViaFrame(x.page(i)); });
     return;
   }
-  printViaFrame(n);
+  printViaFrame(x.page(i));
 }
-function printViaFrame(n) {
+function printViaFrame(url) {
   // Druckt die Webseiten-Version der Probeschularbeit (gleicher Inhalt wie das PDF)
   document.getElementById("printframe")?.remove();
   const fr = document.createElement("iframe");
   fr.id = "printframe"; fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-  fr.src = `probeschularbeit-${n}.html`;
-  fr.onload = () => {
-    setTimeout(() => {
-      try { fr.contentWindow.focus(); fr.contentWindow.print(); }
-      catch { location.href = `probeschularbeit-${n}.html`; }
-    }, 400);
-  };
+  fr.src = url;
+  fr.onload = () => setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch { location.href = url; } }, 400);
   document.body.appendChild(fr);
 }
 render(); refresh();

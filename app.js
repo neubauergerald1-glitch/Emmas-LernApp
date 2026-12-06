@@ -77,6 +77,12 @@ function gapItem(c) {
 }
 function pool(subj, topic, kind) {
   const tag = q => Object.assign(q, { key: tKey(subj, topic) + "|" + hash(q.q), tname: topic.name });
+  if (topic.gen && window.GEN && GEN[topic.gen]) {
+    const n = topic.n || 10;
+    let qs = GEN[topic.gen](kind === "all" || kind === "write" ? 40 : n).map((q, i) => Object.assign(q, { key: tKey(subj, topic) + "|" + (q.gkey || "g"), tname: topic.name, explain: q.explain || q.tip }));
+    if (kind === "write") { const w = qs.filter(q => q.type === "write"); return (w.length ? w : qs).slice(0, n); }
+    return qs;
+  }
   if (topic.quiz && topic.quiz.length) {
     const qs = topic.quiz.map(q => tag(Object.assign({}, q)));
     if (kind === "write") { const w = qs.filter(q => q.type === "write"); return w.length ? w : qs; }
@@ -126,7 +132,12 @@ function checkWrite(val, a) {
   return { ok: false, near: vs.some(v => v.length >= 4 && (lev(n, v) === 1 || (v.startsWith("to ") && lev(n, v.slice(3)) === 1))) };
 }
 const hintText = a => String(a).split(/\s*[\/;]\s*/)[0].replace(/[()]/g, "").split(" ").map(w => w.split("").map((ch, i) => i === 0 || /[^a-zäöüß]/i.test(ch) ? ch : "_").join(" ")).join("   ");
-function focusWrite() { setTimeout(() => { const el = $("#w-in"); if (el && !el.disabled) el.focus(); }, 40); }
+const toNum = v => { const t = String(v).replace(/[\s.']/g, "").replace(",", "."); return t === "" || !/^-?\d+(\.\d+)?$/.test(t) ? NaN : +t; };
+function checkMath(item, vals) {
+  if (item.check === "num") return toNum(vals[0]) === item.val;
+  return item.vals.every((v, i) => toNum(vals[i]) === v);
+}
+function focusWrite() { setTimeout(() => { const el = $("#w-in") || $("#m-in0"); if (el && !el.disabled) el.focus(); }, 40); }
 
 /* ========================= Medaillen & Wertung ========================= */
 const MEDAL_RANK = { bronze: 1, silber: 2, gold: 3 };
@@ -463,7 +474,7 @@ function answer(ok, solution) {
   } else {
     D.wobbles++; D.streak = 0; D.anim = "wobble"; D.missed.push(solution);
     if (D.mode === "kuer") D.queue.push(item); // Frage kommt später nochmal
-    D.fb = { ok: false, call: item.type === "write" && D.cur.near ? "Fast! Nur ein Buchstabe falsch." : pick(WOBBLES), text: item.type === "write" && D.cur.typed ? `Du hast geschrieben: „${D.cur.typed}“` : "", solution, explain: item.explain };
+    D.fb = { ok: false, call: item.type === "write" && !item.check && D.cur.near ? "Fast! Nur ein Buchstabe falsch." : pick(WOBBLES), text: item.type === "write" && D.cur.typed ? `Du hast ${item.check ? "gerechnet" : "geschrieben"}: „${D.cur.typed}“` : "", solution, explain: item.explain };
   }
   if (D.mode === "wk" && D.prog >= 0.999) {
     D.kCount++; S.stars += 6; S.kueren++; D.fb.call = "Übung geschafft! +6 Sterne"; D.prog = 0; D.prev = 0; D.anim = null; burst(); save();
@@ -519,10 +530,23 @@ function endWK() {
 
 function questionHTML() {
   const { item, opts } = D.cur, done = D.cur.done;
-  const tag = item.type === "write" ? (item.gap ? "Lückensatz · Schreib das fehlende Wort" : item.ask ? (/nur dieses Wort/.test(item.ask) ? "Verbform-Sprung · Schreib das richtige Wort" : "Satz-Sprung · Schreib den ganzen Satz") : "Schreibsprung · Tippe das englische Wort")
+  const tag = item.check ? (item.check === "num" ? "Rechensprung · Schreib das Ergebnis" : item.suffix ? "Uhrzeit-Sprung · Stunden und Minuten eintragen" : "Zeit-Sprung · Trag die Zeitdauer ein")
+    : item.type === "write" ? (item.gap ? "Lückensatz · Schreib das fehlende Wort" : item.ask ? (/nur dieses Wort/.test(item.ask) ? "Verbform-Sprung · Schreib das richtige Wort" : "Satz-Sprung · Schreib den ganzen Satz") : "Schreibsprung · Tippe das englische Wort")
     : { mc: "Element · Wähle die richtige Antwort", tf: "Sprung · Stimmt das?", order: "Choreografie · Tippe in der richtigen Reihenfolge", self: "Selbstcheck" }[item.type];
   let body = "", qtext = `<p class="q">${esc(item.q)}</p>`;
-  if (item.type === "write") {
+  if (item.type === "write" && item.check) {
+    const c = D.cur, vals = c.vals || [];
+    qtext = `<p class="q">${esc(item.ask)}</p><p class="sent">${esc(item.prompt)}</p>`;
+    const cls = done ? (D.fb?.ok ? "right" : "wrong") : "";
+    const inp = (i, w) => `<input id="m-in${i}" class="mnum ${cls}" style="width:${w}" inputmode="numeric" autocomplete="off" value="${esc(vals[i] ?? "")}" ${done ? "disabled" : ""} aria-label="${esc(item.fields ? item.fields[i] : "Ergebnis")}">`;
+    const fields = item.check === "num"
+      ? `<div class="mrow">${inp(0, "11ch")}${item.unit ? `<span class="munit">${esc(item.unit)}</span>` : ""}</div>`
+      : `<div class="mrow">${item.fields.map((f, i) => inp(i, "6ch") + (item.sep ? (i < item.fields.length - 1 ? `<span class="munit">${item.sep}</span>` : "") : `<span class="munit">${esc(f)}</span>`)).join("")}${item.suffix ? `<span class="munit">${esc(item.suffix)}</span>` : ""}</div>`;
+    body = `<form id="mform" class="wform">${fields}
+      ${c.hint && !done && item.tip ? `<p class="hintline">Tipp: ${esc(item.tip)}</p>` : ""}
+      ${done ? "" : `<div class="row"><button class="btn primary" type="submit">Prüfen</button>${c.hint || !item.tip ? "" : `<button class="btn ghost small" type="button" data-act="mhint">Tipp zeigen</button>`}</div>`}
+    </form>`;
+  } else if (item.type === "write") {
     const c = D.cur;
     qtext = item.gap
       ? `<p class="q">${esc(item.sentence).replace("\u0000", `<span class="gap">${done ? esc(item.a) : "&nbsp;"}</span>`)}</p><p class="muted">Deutsch: <b>${esc(item.prompt)}</b></p>`
@@ -560,6 +584,7 @@ function questionHTML() {
       ${D.mode === "wk" && f.ok ? "" : `<div class="row"><button class="btn primary" id="next" data-act="${D.phase === "extra" ? "extradone" : "next"}">${D.phase === "extra" ? "Weiter" : last ? "Abgang und Landung!" : "Nächstes Element"}</button></div>`}
     </div>`;
   }
+  if (item.svg) qtext += `<div class="qfig">${item.svg}</div>`;
   const read = item.text ? `<div class="readtext">${item.title ? `<b>${esc(item.title)}</b>\n` : ""}${esc(item.text)}</div>` : "";
   return `<section class="card"><span class="qtag">${tag}</span>${read}${qtext}${body}${fb}</section>`;
 }
@@ -751,6 +776,17 @@ function renderVitrine() {
 
 /* ========================= Events ========================= */
 document.addEventListener("submit", e => {
+  if (e.target.id !== "mform") return;
+  e.preventDefault();
+  if (!D || !D.cur || D.cur.done) return;
+  const it = D.cur.item, n = it.check === "num" ? 1 : it.fields.length;
+  const vals = Array.from({ length: n }, (_, i) => $("#m-in" + i).value.trim());
+  const empty = vals.findIndex(v => v === "");
+  if (empty >= 0) { $("#m-in" + empty).focus(); return; }
+  D.cur.vals = vals; D.cur.typed = it.check === "num" ? vals[0] : vals.join(it.sep || " ");
+  judge(checkMath(it, vals));
+});
+document.addEventListener("submit", e => {
   if (e.target.id !== "wform") return;
   e.preventDefault();
   if (!D || !D.cur || D.cur.done) return;
@@ -776,6 +812,7 @@ document.addEventListener("click", async e => {
     case "del": await deleteSubject(sid); go("home"); break;
     case "warm": startWarm(sid, tid); break;
     case "kuer": startKuer(sid, tid, b.dataset.k === "write" ? "write" : undefined); break;
+    case "mhint": D.cur.vals = Array.from(document.querySelectorAll(".mnum")).map(x => x.value); D.cur.hint = true; render(); focusWrite(); break;
     case "whint": D.cur.typed = $("#w-in")?.value || ""; D.cur.hint = true; render(); focusWrite(); break;
     case "wk": startWK(sid, (b.dataset.sec || "").split(",").filter(Boolean)); break;
     case "flip": H.flip = !H.flip; render(); break;
