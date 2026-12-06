@@ -256,7 +256,9 @@ function render() {
 /* ========================= Emma: Start ========================= */
 function archiveCount() { return subjects().reduce((n, s) => n + ARCHIV.info(s).archivedTests.length, 0); }
 function renderHome() {
-  const list = subjects().filter(s => !ARCHIV.info(s).fullyArchived);
+  // Fach mit der nächsten Überprüfung zuerst, Fächer ohne Termin danach
+  const list = subjects().filter(s => !ARCHIV.info(s).fullyArchived)
+    .sort((a, b) => (nextTest(a)?.date || "9999").localeCompare(nextTest(b)?.date || "9999"));
   const nArch = archiveCount();
   const cards = list.map(s => {
     const p = subjProgress(s);

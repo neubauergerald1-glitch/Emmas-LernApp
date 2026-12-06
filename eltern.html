@@ -37,6 +37,11 @@ body{margin:0}
 .word{border:2px solid var(--line);border-radius:999px;padding:4px 12px;font-weight:800;background:var(--surface)}
 .word b{color:var(--bad);margin-left:6px;font-variant-numeric:tabular-nums}
 .note{font-size:.9rem;color:var(--muted);max-width:65ch}
+.subjblock{display:flex;flex-direction:column;gap:10px;border:2px solid var(--berry);border-radius:18px;padding:14px;background:var(--surface)}
+.subjblock h3{font-size:1.05rem;margin-top:4px}
+.subjhead{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.subjhead h2{font-size:1.5rem}
+.countdown{background:var(--berry);color:var(--berry-ink);border-radius:999px;padding:4px 12px;font-weight:800;font-size:.9rem}
 .parch{background:var(--surface);border:1px dashed var(--line);border-radius:14px;padding:10px 14px}
 .parch summary{cursor:pointer;font-weight:800;color:var(--muted)}
 .parch[open] summary{margin-bottom:10px}
@@ -160,13 +165,14 @@ function render() {
   // Fächer & Übungen
   const subjNames = [...new Set([...BUILT.map(s => s.name), ...P.map(e => e.subj).filter(Boolean)])];
   const subjBlocks = subjNames.map(name => {
+    const b0 = BUILT.find(s => s.name === name);
     const b = BUILT.find(s => s.name === name);
     const A = b ? ARCHIV.info(b) : null;
     const archNames = new Set(A ? A.archived.map(t => t.name) : []);
     const allNames = [...new Set([...(b ? b.topics.map(t => t.name) : []), ...P.filter(e => e.subj === name && e.topic).map(e => e.topic)])];
     const topicNames = allNames.filter(tn => !archNames.has(tn));
     const archList = allNames.filter(tn => archNames.has(tn));
-    if (!allNames.length) return "";
+    if (!allNames.length) return null;
     const row = tn => {
       const es = P.filter(e => e.subj === name && e.topic === tn);
       const best = es.filter(e => e.medal).sort((x, y) => RANK[y.medal] - RANK[x.medal])[0];
@@ -182,8 +188,23 @@ function render() {
     const done = topicNames.filter(tn => P.some(e => e.subj === name && e.topic === tn && e.medal)).length;
     const nt = b && (b.tests || (b.test ? [{ name: "Test", date: b.test }] : [])).filter(t => countdown(t.date)).sort((x, y) => x.date.localeCompare(y.date))[0];
     const cd = nt ? `${nt.name}: ${countdown(nt.date)}` : "";
-    return `<section style="display:flex;flex-direction:column;gap:10px"><div class="spread"><h2>${esc(name)}</h2><span class="muted">${done}/${topicNames.length} Übungen mit Medaille${cd ? ` · <b>${cd}</b>` : ""}</span></div><div class="topics">${rows || `<p class="note">Gerade keine aktuellen Übungen – alles ist im Archiv.</p>`}</div>${arch}</section>`;
-  }).join("");
+    const exams = EXAMS.map((x, k) => [x, k]).filter(([x]) => b && x.subj === b.id);
+    const exAct = exams.filter(([x]) => !examArchived(x)), exArch = exams.filter(([x]) => examArchived(x));
+    const allArch = !topicNames.length;
+    const head = `<div class="subjhead"><div><span class="eyebrow">${nt ? `${esc(nt.name)} · ${fmtD(nt.date)}` : allArch ? "Vorbei" : "Fach"}</span><h2>${esc(name)}</h2></div>
+      ${nt ? `<span class="countdown">${countdown(nt.date)}</span>` : ""}</div>`;
+    const html = allArch
+      ? `<details class="parch"><summary>${esc(name)}: ${A ? A.archivedTests.map(t => esc(t.name) + " " + fmtD(t.date)).join(" · ") : ""}</summary>
+          <div class="topics">${archList.map(row).join("")}</div>${exArch.map(([x, k]) => examPanel(x, k)).join("")}</details>`
+      : `<section class="subjblock">${head}
+          ${exAct.length ? `<h3>Probeschularbeiten zum Ausdrucken</h3>${exAct.map(([x, k]) => examPanel(x, k)).join("")}<p class="note">Am Handy öffnet „Drucken“ das Teilen-Menü – dort „Drucken“ wählen. Am Computer erscheint direkt der Druckdialog.</p>` : ""}
+          <h3>Übungen <span class="muted" style="font-weight:600">· ${done}/${topicNames.length} mit Medaille</span></h3>
+          <div class="topics">${rows}</div>${arch}${exArch.length ? `<details class="parch"><summary>Archiv: frühere Probeschularbeiten</summary>${exArch.map(([x, k]) => examPanel(x, k)).join("")}</details>` : ""}</section>`;
+    return { html, allArch, date: nt ? nt.date : "9999" };
+  }).filter(Boolean).filter(x => x.html !== "");
+  subjBlocks.sort((a, b) => a.date.localeCompare(b.date));
+  const activeBlocks = subjBlocks.filter(x => !x.allArch).map(x => x.html).join("");
+  const archBlocks = subjBlocks.filter(x => x.allArch).map(x => x.html).join("");
 
   // Verlauf
   let feed = "", lastDay = "";
@@ -216,10 +237,10 @@ function render() {
     ${st.error ? `<p class="err">${esc(st.error)}</p>` : ""}
     ${lastTest ? `<p class="okbox">Verbindung funktioniert. Letzte Test-Nachricht von Emmas Gerät: ${dayLabel(new Date(lastTest.time * 1000))}, ${hm(new Date(lastTest.time * 1000))} Uhr.</p>` : ""}
     ${!FEED.length ? `<div class="empty"><h3>Noch nichts da</h3><p class="muted">Sobald Emma eine Übung beendet, erscheint sie hier. Damit das klappt, muss in Emmas Lernapp unter Pokalvitrine → Eltern-Benachrichtigung derselbe Code eingetragen sein. Am einfachsten öffnest du auf Emmas Gerät den Link unten bei „Einstellungen“.</p></div>` : ""}
-    ${examsHTML()}
+    ${activeBlocks}
     ${words.length ? `<section class="panel"><h2>Diese Wörter fallen Emma schwer</h2><p class="note">Gezählt, wie oft Emma das Wort falsch hatte (aus allen gespeicherten Übungen).</p>
       <div class="words">${words.map(([w, n]) => `<span class="word">${esc(w)}<b>${n}×</b></span>`).join("")}</div></section>` : ""}
-    ${subjBlocks}
+    ${archBlocks ? `<h2>Archiv</h2><p class="note">Vergangene Tests und Schularbeiten mit allen Übungen und Probeschularbeiten.</p>${archBlocks}` : ""}
     ${FEED.length ? `<h2>Verlauf</h2><div class="feed">${feed}</div>` : ""}
     <p class="note">Gratis-Dienst ntfy.sh: Neue Meldungen sind dort etwa 12 Stunden abrufbar. Was diese Seite einmal geladen hat, bleibt auf deinem Handy gespeichert. Öffne die Elternansicht also am besten einmal am Tag. Mit der App „ntfy“ (Kanal = Eltern-Code) bekommst du zusätzlich Push-Meldungen.</p>
     <h2>Einstellungen</h2>
@@ -266,6 +287,7 @@ const EXAMS = [
   { subj: "mathe", test: "Schularbeit", title: "2. Schularbeit Mathematik (Zeit, Rechenregeln, Geometrie, Kreis)", n: 3, pdf: i => `Probeschularbeit-Mathematik-${i}.pdf`, page: i => `probeschularbeit-mathe-${i}.html`,
     note: "Für die Mess-Aufgaben in Originalgröße (100 %) drucken, nicht „an Seite anpassen“." },
 ];
+const fmtD = d => d.split("-").reverse().slice(0, 2).map(Number).join(".") + ".";
 const examArchived = x => { const s = BUILT.find(b => b.id === x.subj); const t = s && ARCHIV.info(s).tests.find(t => t.name === x.test); return !!(t && t.archived); };
 function examPanel(x, k) {
   return `<div class="panel">
@@ -275,12 +297,6 @@ function examPanel(x, k) {
         <a class="linkbtn" href="${x.page(i)}">Als Seite öffnen</a>
         <a class="linkbtn" href="${x.pdf(i)}" download>PDF herunterladen</a></div></div>`).join("")}
     </div>`;
-}
-function examsHTML() {
-  const act = EXAMS.map((x, k) => [x, k]).filter(([x]) => !examArchived(x)), arch = EXAMS.map((x, k) => [x, k]).filter(([x]) => examArchived(x));
-  return (act.length ? `<h2>Probeschularbeiten zum Ausdrucken</h2>${act.map(([x, k]) => examPanel(x, k)).join("")}
-      <p class="note">Am Handy öffnet „Drucken“ das Teilen-Menü – dort „Drucken“ wählen (iPhone) bzw. „Drucken“ oder einen Drucker (Android). Am Computer erscheint direkt der Druckdialog.</p>` : "")
-    + (arch.length ? `<details class="parch"><summary>Archiv: frühere Probeschularbeiten</summary>${arch.map(([x, k]) => examPanel(x, k)).join("")}</details>` : "");
 }
 /* PDF vorab laden, damit das Teilen-Menü direkt nach dem Tippen aufgehen kann */
 const PDFS = {};
